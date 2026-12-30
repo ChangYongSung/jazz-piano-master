@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>건반 직접 연결 시험</title>
+<meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#9c1a2e;color:#fff;font:19px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 18px 60px}h1{font-size:30px;line-height:1.2;margin:0 0 14px}ol{padding-left:1.3em;margin:0 0 18px}li{margin:4px 0}
+button{font:inherit;font-weight:700;min-height:56px;padding:0 24px;border:0;border-radius:10px;background:#ffd257;color:#3a0a13;margin:0 8px 10px 0}button.s{background:#7d1022;color:#fff;border:1px solid #ffffff60}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}button:disabled{opacity:.5}
+#r{background:#fffdf8;color:#1d1315;border-radius:12px;padding:18px 20px;margin:10px 0 18px}#t{font-size:24px;font-weight:700;line-height:1.35}#r.ok{box-shadow:0 0 0 6px #2fa84f}#r.no{box-shadow:0 0 0 6px #ffd257}
+#n{font-size:72px;font-weight:700;line-height:1.1;min-height:1.1em;color:#7d1022}#d{margin-top:6px}
+pre{background:#3a0a13;border-radius:10px;padding:14px;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 12px;min-height:5em}
+</style></head><body><main>
+<h1>건반 직접 연결 시험</h1>
+<ol><li>케이블로 건반과 태블릿을 연결하고 건반을 켭니다.</li><li>아래 버튼을 누르고, 뜨는 목록에서 건반을 고른 뒤 ‘연결’을 누릅니다.</li><li>건반을 몇 개 쳐 봅니다.</li></ol>
+<button id="go">건반 찾기</button><button id="all" class="s">목록에 없으면: 모든 USB 기기 보기</button>
+<div id="r" role="status"><div id="t">아직 시작하지 않았습니다.</div><div id="n"></div><div id="d"></div></div>
+<p>아래는 자세한 기록입니다. 안 되면 이 화면을 찍어서 보내 주세요.</p>
+<pre id="log"></pre><button id="cp" class="s">기록 복사</button>
+</main><script>
+const $=i=>document.getElementById(i),NM=['도 C','도♯ C♯','레 D','레♯ D♯','미 E','파 F','파♯ F♯','솔 G','솔♯ G♯','라 A','라♯ A♯','시 B'],hex=(n,w=2)=>n.toString(16).padStart(w,'0');
+const log=x=>{$('log').textContent+=x+'\n'},show=(t,d='',c='')=>{$('t').textContent=t;$('d').textContent=d;$('r').className=c};
+const KIND={1:'오디오·미디 표준',3:'키보드·마우스',8:'저장 장치',9:'허브',255:'제조사 전용'};
+let dev=null,run=0,got=0,raw=0;
+function note(n,v,how){got++;$('n').textContent=NM[n%12]+(Math.floor(n/12)-1);show('성공! 건반 신호가 들어옵니다.',`${how}, 세기 ${v}, 지금까지 ${got}번`,'ok');if(got<=12)log(`음 ${n} 세기 ${v} (${how})`)}
+// USB 미디는 4바이트씩 온다: [케이블·종류, 상태, 음, 세기]
+function parse(b){for(let i=0;i+3<b.length;i+=4){const c=b[i]&15;if(c===9&&(b[i+1]&240)===144&&b[i+3]>0)note(b[i+2],b[i+3],'직접 연결')}}
+async function read(d,e,size,me){while(me===run){let r;try{r=await d.transferIn(e,size)}catch(x){if(me===run){log('읽기 멈춤: '+x.name+' '+x.message);if(!got)show('연결은 됐는데 신호를 읽지 못했습니다.','기록을 보내 주세요.','no');else show('연결이 끊겼습니다.','케이블을 확인하고 다시 눌러 주세요.','no')}return}
+ if(r.status==='stall'){log('막힘, 다시 시도');try{await d.clearHalt('in',e)}catch(x){log('풀지 못함: '+x.message);return}continue}
+ const b=new Uint8Array(r.data.buffer,r.data.byteOffset,r.data.byteLength);if(b.length&&raw++<8)log('받은 신호 '+[...b.slice(0,16)].map(z=>hex(z)).join(' '));parse(b)}}
+async function find(filters){const me=++run;got=raw=0;$('n').textContent='';$('log').textContent='';log(navigator.userAgent);
+ if(!navigator.usb)return show('이 브라우저는 직접 연결을 지원하지 않습니다.','태블릿의 크롬에서 이 주소를 열어 주세요.','no');
+ if(dev){try{await dev.close()}catch{}dev=null}
+ try{dev=await navigator.usb.requestDevice({filters})}catch(x){log(x.name+': '+x.message);return show('고른 건반이 없습니다.','목록이 비어 있었다면, 건반을 켠 채로 케이블을 뺐다 꽂고 다시 눌러 보세요. 그래도 비어 있으면 ‘모든 USB 기기 보기’를 눌러 보세요.','no')}
+ const d=dev;log(`찾음: ${d.manufacturerName||'?'} ${d.productName||'?'} (${hex(d.vendorId,4)}:${hex(d.productId,4)})`);
+ try{await d.open();if(!d.configuration)await d.selectConfiguration(d.configurations[0].configurationValue)}catch(x){log('열기 실패: '+x.name+' '+x.message);return show('건반은 보이는데 열리지 않습니다.','다른 앱이 쓰고 있을 수 있습니다. 케이블을 뺐다 꽂고 다시 해 보세요.','no')}
+ const c=[];for(const i of d.configuration.interfaces)for(const a of i.alternates){log(`통로 ${i.interfaceNumber}-${a.alternateSetting}: ${KIND[a.interfaceClass]||'종류 '+a.interfaceClass} (${a.interfaceClass}/${a.interfaceSubclass}/${a.interfaceProtocol}) `+a.endpoints.map(e=>`${e.direction}${e.endpointNumber} ${e.type} ${e.packetSize}`).join(', '));const e=a.endpoints.find(e=>e.direction==='in'&&e.type!=='isochronous');if(e)c.push({i,a,e})}
+ c.sort((x,y)=>(y.a.interfaceClass===255)-(x.a.interfaceClass===255));if(!c.length)return show('건반은 보이는데 신호가 나오는 통로가 없습니다.','기록을 보내 주세요.','no');
+ let ok=0,std=false;for(const{i,a,e}of c){if(i.claimed)continue;try{await d.claimInterface(i.interfaceNumber);if(a.alternateSetting)await d.selectAlternateInterface(i.interfaceNumber,a.alternateSetting);log(`통로 ${i.interfaceNumber} 연결됨`);ok++;read(d,e.endpointNumber,e.packetSize,me)}catch(x){log(`통로 ${i.interfaceNumber} 거절: ${x.name} ${x.message}`);if(a.interfaceClass===1)std=true}}
+ if(ok){if(!got)show('연결됐습니다. 이제 건반을 쳐 보세요.','치면 음 이름이 크게 나옵니다.')}
+ else if(std)show('이 건반은 표준 방식입니다.','재즈 피아노 마스터의 ‘건반 연결’로 연결돼야 합니다. 거기서도 안 되면 기록을 보내 주세요.','no');
+ else show('건반은 보이는데 연결을 거절당했습니다.','기록을 보내 주세요.','no')}
+const go=f=>async()=>{$('go').disabled=$('all').disabled=true;try{await find(f)}catch(x){log('오류: '+x.name+' '+x.message);show('예상하지 못한 오류가 났습니다.','기록을 보내 주세요.','no')}$('go').disabled=$('all').disabled=false};
+$('go').onclick=go([{vendorId:0x0499}]);$('all').onclick=go([]);
+$('cp').onclick=async()=>{try{await navigator.clipboard.writeText($('t').textContent+'\n'+$('log').textContent);$('cp').textContent='복사했습니다'}catch{$('cp').textContent='복사 실패'}setTimeout(()=>$('cp').textContent='기록 복사',2000)};
+if(navigator.usb)navigator.usb.addEventListener('disconnect',e=>{if(e.device===dev){run++;log('케이블이 빠졌습니다.');show('건반이 빠졌습니다.','다시 꽂고 ‘건반 찾기’를 눌러 주세요.','no')}});
+</script></body></html>
